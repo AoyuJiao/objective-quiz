@@ -1,0 +1,8 @@
+{
+  "name":"objective-quiz",
+  "private":true,
+  "type":"module",
+  "engines":{"node":">=24"},
+  "scripts":{"test":"node --test", "dev":"wrangler dev --ip 127.0.0.1", "deploy":"wrangler deploy"},
+  "devDependencies":{"wrangler":"^4.0.0"}
+}
