@@ -147,7 +147,7 @@ async function api(req,env){
     if(!changes(out[0]))fail(409,'无可用名额、当前账号不可发放，或不能降级最后一位 Genome。');return response({});
   }
   const access="(b.owner=? OR b.state='public') AND b.state<>'deleted'";
-  async function getBank(id){const bank=await one(`SELECT b.* FROM banks b WHERE b.id=? AND ${access}`,id,u.id);if(!bank)fail(404,'题库不存在或不可访问。');return bank;}
+  async function getBank(id){const bank=await one(`SELECT b.*, uploader.name AS uploader_name FROM banks b JOIN users uploader ON uploader.id=b.owner WHERE b.id=? AND ${access}`,id,u.id);if(!bank)fail(404,'题库不存在或不可访问。');return bank;}
   async function getQuestion(bank,qid){
     const d=parse(bank.document), base=d.entries.find(x=>x.id===qid);if(!base)fail(404,'题目不存在。');
     const mine=await one('SELECT patch FROM personal_patches WHERE user_id=? AND bank_id=? AND qid=?',u.id,bank.id,qid);
@@ -155,7 +155,12 @@ async function api(req,env){
     const personal=mine?parse(mine.patch):null, shared=pub?parse(pub.patch):null;
     return {base,shared,personal,reason:pub?.reason||'',source:base.refs.flatMap(r=>r.loc.map(l=>`${d.sources[r.s].name} · ${l}`)),q:{...base,...shared,...personal}};
   }
-  if(p==='/api/banks'&&m==='GET')return response({banks:await all(`SELECT b.id,b.slug,b.title,b.question_count,b.state,b.description,b.owner=? AS mine FROM banks b WHERE ${access} ORDER BY b.title`,u.id,u.id)});
+  if(p==='/api/banks'&&m==='GET'){
+    const rows=await all(`SELECT b.id,b.slug,b.title,b.question_count,b.state,b.description,b.owner=? AS mine,uploader.name AS uploader_name,
+      (SELECT json_group_array(DISTINCT json_extract(entry.value,'$.tag')) FROM json_each(b.document,'$.entries') entry WHERE json_extract(entry.value,'$.tag')<>'') AS tags
+      FROM banks b JOIN users uploader ON uploader.id=b.owner WHERE ${access} ORDER BY b.title`,u.id,u.id);
+    return response({banks:rows.map(b=>({...b,tags:parse(b.tags)}))});
+  }
   if(p==='/api/banks'&&m==='POST'){
     await limit('upload',u.id,40);const id=random(12), d={...bankDoc(b),id};
     if(new TextEncoder().encode(json(d)).length>700000)fail(413,'规范化后的题库过大。');
@@ -165,7 +170,7 @@ async function api(req,env){
   let match=p.match(/^\/api\/banks\/([a-f0-9]{24})(?:\/(publish|withdraw|questions))?$/);
   if(match){
     const [,id,action]=match, bank=await getBank(id);
-    if(m==='GET'&&action==='questions'){const d=parse(bank.document);return response({title:bank.title,intro:bank.owner===u.id?d.intro:bank.description,questions:d.entries.map(({id,q,tag,type})=>({id,q,tag,type}))});}
+    if(m==='GET'&&action==='questions'){const d=parse(bank.document);return response({title:bank.title,uploader_name:bank.uploader_name,intro:bank.owner===u.id?d.intro:bank.description,questions:d.entries.map(({id,q,tag,type})=>({id,q,tag,type}))});}
     if((m==='POST'&&['publish','withdraw'].includes(action))||(m==='DELETE'&&!action)){
       const del=m==='DELETE', publish=action==='publish';
       const allowed=bank.owner===u.id&&(staff(u)||del&&bank.state==='private')||del&&bank.state==='public'&&u.role==='Genome';

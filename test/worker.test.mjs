@@ -177,3 +177,38 @@ test('round batching preserves access, zero-count selection, correction priority
   await post('/round/answer',student,{id:r.id,pos:r.pos,selected:data.selected},404);
   assert.deepEqual((await post('/round/next',student,{id:r.id,pos:r.pos})).round,{done:true,size:1,answered:0,correct:0});
 });
+
+test('题库上传者取自所属账号，沿用私有和公开的可见范围',async()=>{
+  const {register,post,get}=setup(), owner=await register('上传老师',secret), reader=await register('查看同学');
+  const {id}=await post('/banks',owner,{...fixture,uploader_name:'伪造姓名'},201);
+  const path=`/banks/${id}/questions`;
+  assert.equal((await get('/banks',owner)).banks[0].uploader_name,'上传老师');
+  assert.equal((await get(path,owner)).uploader_name,'上传老师');
+  assert.deepEqual((await get('/banks',reader)).banks,[]);
+  await get(path,reader,404);
+  await post(`/banks/${id}/publish`,owner,{});
+  const shared=(await get('/banks',reader)).banks[0];
+  assert.equal(shared.uploader_name,'上传老师');
+  assert.equal(shared.mine,0);
+  assert.equal(shared.owner,undefined);
+  assert.equal((await get(path,reader)).uploader_name,'上传老师');
+  await post(`/banks/${id}/withdraw`,owner,{});
+  assert.deepEqual((await get('/banks',reader)).banks,[]);
+  await get(path,reader,404);
+});
+
+test('分类选项去重并沿用题库可见范围，练习支持指定分类或不限分类',async()=>{
+  const {register,post,get}=setup(), owner=await register('分类老师',secret), reader=await register('分类同学');
+  const tagged=(title,tags)=>({...fixture,title,entries:fixture.entries.map((q,i)=>({...q,tag:tags[i]}))});
+  const first=(await post('/banks',owner,tagged('公开分类题库',['基础','基础','专项']),201)).id;
+  const second=(await post('/banks',owner,tagged('私有分类题库',['私有分类','私有分类','私有分类']),201)).id;
+  await post(`/banks/${first}/publish`,owner,{});
+  const visible=(await get('/banks',reader)).banks;
+  assert.deepEqual(visible.map(b=>b.id),[first]);
+  assert.deepEqual([...visible[0].tags].sort(),['专项','基础']);
+  assert.deepEqual((await get('/banks',owner)).banks.find(b=>b.id===second).tags,['私有分类']);
+  const options={mode:'normal',banks:[first],count:0};
+  const filtered=(await post('/round',reader,{...options,tag:'专项'})).round;
+  assert.equal(filtered.size,1);assert.equal(filtered.question.tag,'专项');
+  assert.equal((await post('/round',reader,{...options,tag:''})).round.size,3);
+});
