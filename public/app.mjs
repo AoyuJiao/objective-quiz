@@ -46,7 +46,48 @@ function categoryOptions(ids,current=''){
 }
 function bankFilters(mode){const refs=mode==='normal'?null:new Set(stats?.[mode]?.map(x=>x.bank_id));const vis=banks.filter(b=>!refs||refs.has(b.id));return vis.length?`<form id="round-start" class="panel pad stack"><input type="hidden" name="mode" value="${mode}"><fieldset class="choice-box stack"><legend>选择一个或多个题库</legend><div class="flow"><label class="flow"><input type="checkbox" data-select-all-banks ${vis.length===1?'checked':''}>全选题库</label><span class="minor" data-bank-count aria-live="polite">已选 ${vis.length===1?1:0} 个 · 每轮最多 20 个</span></div><div class="two-up">${vis.map(b=>`<label class="choice"><input type="checkbox" name="bank" value="${e(b.id)}" ${vis.length===1?'checked':''}><span><strong>${e(b.title)}</strong><br><small>${b.question_count} 题 · ${b.state==='public'?'公开':'私有'} · 上传者：${e(b.uploader_name||'未知')}</small></span></label>`).join('')}</div></fieldset><div class="two-up"><label class="field-label">本轮最多题数（0 = 整个题库）<input class="field" type="number" min="0" max="10000" name="count" value="0" required></label>${mode==='normal'?`<label class="field-label">分类<select class="field" name="tag">${categoryOptions(new Set(vis.length===1?[vis[0].id]:[]))}</select></label>`:''}</div>${round?.id?'<label class="flow"><input type="checkbox" name="replace" required>结束当前轮，已提交的记录仍保留</label>':''}<div><button class="btn primary">开始本轮</button></div></form>`:`<p class="panel pad minor">${mode==='normal'?'还没有可练习的题库。':'当前没有可练习的条目。'}</p>`;}
 function renderHome(){main.innerHTML=`<div class="stack"><section class="hero"><div class="hero-copy"><div class="eyebrow">班级云端题库</div><h1 class="cloud-title">练一题，懂一处。</h1><p>混合多个题库，无放回随机组题。提交即判分，错题和进度可跨设备继续。</p><div class="hero-meta">${btn(round?.id?'practice':'banks',round?.id?'继续云端进度':'选择题库','primary')}${btn('practice-setup','新建练习','hero-pill glass-label')}</div></div><svg class="cloud-art" viewBox="0 0 320 260" aria-hidden="true"><circle cx="176" cy="130" r="112"/><circle cx="176" cy="130" r="83"/><circle cx="176" cy="130" r="54"/><path d="M20 130h290M176 10v240M65 66l222 128M65 194 287 66"/><circle class="dot" cx="103" cy="89" r="5"/><circle class="dot" cx="249" cy="171" r="4"/><circle class="dot" cx="176" cy="130" r="8"/></svg></section><div class="two-up"><section class="panel pad tile"><div class="quiet-label">01 / DISCOVER</div><h2>浏览题库</h2><p class="minor">可访问 ${banks.length} 个题库。上传的文件默认只有本人可见。</p><div>${btn('banks','打开题库','soft')}</div></section><section class="panel pad tile"><div class="quiet-label">02 / REVIEW</div><h2>回顾学习</h2><p class="minor">错题重练，或者查看个人收藏与答题记录。</p><div class="flow">${btn('mistakes','错题重练','soft')}${btn('history','答题记录')}</div></section></div></div>`;}
-function renderBanks(){main.innerHTML=`<div class="stack">${brief('题库','个人上传和公开题库分开管理，可在练习页合并多个题库。')}<div class="flow">${btn('upload','上传 JSON 题库','primary')}${btn('practice-setup','混合练习','soft')}<a class="action-link" href="/sample.json" download>下载格式示例</a></div><div class="two-up">${banks.map(b=>`<article class="panel pad tile"><div class="flow"><span class="lozenge ${b.state==='public'?'':'gray'}">${b.state==='public'?'公开':'私有'}</span>${b.mine?'<span class="lozenge gold">我上传的</span>':''}<span class="minor">${b.question_count} 题</span></div><h3>${e(b.title)}</h3><p class="minor pre">上传者：${e(b.uploader_name||"未知")}</p>${b.description?`<p class="minor">${e(b.description)}</p>`:''}<div class="flow">${btn('bank-open','查看题目 / 勘误','small soft',attr(b.id))}${b.mine&&staff()?btn('publish',b.state==='public'?'修改简介':'公开','small',attr(b.id)):''}${b.mine&&staff()&&b.state==='public'?btn('withdraw','撤回','small',attr(b.id)):''}${(b.mine&&(staff()||b.state==='private'))||(user.role==='Genome'&&b.state==='public')?btn('delete-bank','删除','small danger',attr(b.id)):''}</div></article>`).join('')||'<p class="panel pad minor">还没有题库。可以下载示例，或上传自己的格式化 JSON 文件。</p>'}</div></div>`;}
+const bankGuidePrompt=`请把我提供的题目资料整理成客观题练习室可直接导入的题库，题库名称为「我的题库」。我同时提供了网站下载的 JSON 格式示例，请以它为格式标准。请直接交付文件。
+
+1. 只整理单选、多选和判断题。保留原题干、选项和原标答，不要自行补题或猜答案。答案缺失、相互矛盾、题面看不清，或者必须看图才能作答的题，先不导入；在文件外单独列出原题号和原因，方便我核对。
+2. 每道题沿用资料里的章节或主题作为分类，同一类题用相同的分类名。资料里已有解析或页码时尽量保留，不要编造出处。
+3. 按示例生成 title 和 entries。每道题的 id 在本文件内唯一；选项用 i 和 t，答案 a 必须引用本题选项的 i。题型用 single、multiple、boolean；多选答案用数组，至少两个正确项；判断题用两个选项。凡是含“以上都对”“A 和 B”等依赖原选项顺序的题，设置 fixed 为 true。
+4. 输出严格有效的 UTF-8 JSON。每个文件 1～500 题，且不超过 525 KB；超过就拆成多个可单独上传的文件。只导入纯文本，不要嵌入图片。输出前检查题号是否重复、答案是否对应实际选项。
+5. 如果能生成附件，请直接给我可下载的 .json 文件；如果不能，请把每份完整 JSON 分别放在代码块里，方便我复制保存。题数和待核对清单另写，不要混进 JSON。`;
+function showBankGuide(){
+  show('制作并上传自己的题库',`<div class="bank-guide stack">
+    <section class="stack">
+      <h3>第一步：下载模板，准备题目</h3>
+      <p>点击「下载题库示例」。把下载的模板和你的题目资料一起发给 AI。</p>
+      <div><a class="action-link" href="/sample.json" download>下载题库示例</a></div>
+    </section>
+    <section class="stack">
+      <h3>第二步：复制提示词，让 AI 生成文件</h3>
+      <p>把下面整段发给 AI，把「我的题库」换成你想要的名字。</p>
+      <label class="field-label">AI 提示词<textarea id="bank-guide-prompt" class="field" rows="9" readonly>${e(bankGuidePrompt)}</textarea></label>
+      <div class="flow">${btn('copy-bank-guide','复制 AI 提示词','soft small')}<span class="minor" data-guide-copy-status role="status"></span></div>
+      <p class="minor">建议题库取名简单直接，例如“上课ppt选择题”、“精神病学学习通章节测验与考试题”等。</p>
+      <p>如果 AI 提供了下载文件，直接下载。如果它只给了代码块，把<strong>代码块里面的内容</strong>复制到记事本，选择「另存为」，文件名填 <code>我的题库.json</code>，保存类型选「所有文件」，编码选「UTF-8」。保存后确认文件名不是 <code>我的题库.json.txt</code>。</p>
+    </section>
+    <section class="stack">
+      <h3>第三步：上传并试做</h3>
+      <ol>
+        <li>回到网站，打开<strong>「题库」→「上传 JSON 题库」</strong>，选择文件并提交。拆成多份的，就逐份上传。</li>
+        <li>上传成功后，点<strong>「查看题目 / 勘误」</strong>，抽查题干、选项和答案是否与原资料一致。</li>
+        <li>点<strong>「混合练习」</strong>，勾选刚上传的题库，试做几道，确认判分和解析是否正确。</li>
+      </ol>
+      <p class="callout"><strong>如果上传失败：</strong>把网站显示的完整报错和刚生成的文件一起发回 AI，告诉它：「请按网站示例修复这个报错，只修格式，不要改原题或答案，重新给我可上传的 <code>.json</code> 文件。」如果报错说是「第 N 题」，把这句也一并发过去。</p>
+    </section>
+    <section class="stack">
+      <h3>第四步：公开题库（可选）</h3>
+      <ol>
+        <li>查看网页右上角，确保账户已处于 Synapse 或 Genome 权限组。Neuron 权限组请联系网站管理员提权。</li>
+        <li>打开左侧<strong>「题库」</strong>，点击欲公开题库下的<strong>「公开」</strong>按钮。</li>
+        <li>填写题库的简介，如“从上课的PPT中提取出的现成的选择题”，点击「确认公开」即可完成。</li>
+      </ol>
+    </section>
+  </div>`);
+}
+function renderBanks(){main.innerHTML=`<div class="stack">${brief('题库','个人上传和公开题库分开管理，可在练习页合并多个题库。')}<div class="flow">${btn('upload','上传 JSON 题库','primary')}${btn('practice-setup','混合练习','soft')}${btn('bank-guide','制作教程','soft')}</div><div class="two-up">${banks.map(b=>`<article class="panel pad tile"><div class="flow"><span class="lozenge ${b.state==='public'?'':'gray'}">${b.state==='public'?'公开':'私有'}</span>${b.mine?'<span class="lozenge gold">我上传的</span>':''}<span class="minor">${b.question_count} 题</span></div><h3>${e(b.title)}</h3><p class="minor pre">上传者：${e(b.uploader_name||"未知")}</p>${b.description?`<p class="minor">${e(b.description)}</p>`:''}<div class="flow">${btn('bank-open','查看题目 / 勘误','small soft',attr(b.id))}${b.mine&&staff()?btn('publish',b.state==='public'?'修改简介':'公开','small',attr(b.id)):''}${b.mine&&staff()&&b.state==='public'?btn('withdraw','撤回','small',attr(b.id)):''}${(b.mine&&(staff()||b.state==='private'))||(user.role==='Genome'&&b.state==='public')?btn('delete-bank','删除','small danger',attr(b.id)):''}</div></article>`).join('')||'<p class="panel pad minor">还没有题库。可以打开「制作教程」，或直接上传自己的题库。</p>'}</div></div>`;}
 function renderPractice(){const r=round;main.innerHTML=`<div class="stack compact">${brief('练习','单选、多选和判断题 · 本轮不重复 · 提交后即时反馈')}${r?.done?`<section class="panel pad stack"><h2>本轮完成</h2><p>答对 ${r.correct} / 已答 ${r.answered}（共 ${r.size} 题）。</p>${btn('practice-setup','再练一轮','primary')}</section>`:r?.id?`<section class="panel pad stack"><div class="flow spaced"><strong>第 ${r.pos+1} / ${r.size} 题</strong><p class="minor">已答 ${r.answered} · 答对 ${r.correct}</p></div><progress max="${r.size}" value="${r.answered}"></progress>${r.unavailable?`<p>这道题的题库已不可访问，仍可继续本轮。</p>${btn('next','跳过并继续','primary')}`:practiceQuestion(r)}</section><div>${btn('practice-setup','设置新一轮','small ghost')}</div>`:bankFilters('normal')}</div>`;}
 function practiceQuestion(r){const q=r.question,x=r.result,opts=x?.options||q.options;return `<div class="flow"><span class="lozenge type-pill">${typeName[q.type]}</span><span class="minor">${e(r.title)} · ${e(q.tag)}</span><span class="grow"></span>${btn('favorite',r.favorite?'取消收藏':'收藏','small')}${btn('edit','勘误','small',attr(r.bank,q.id))}</div>${(x?.source||q.source).length?`<div class="minor pre">（${e((x?.source||q.source).join('；'))}）</div>`:''}<h2 class="q-text pre">${e(x?.prompt||q.q)}</h2><form id="answer" class="stack"><fieldset class="choice-box stack" ${x?'disabled':''}><legend>${q.type==='multiple'?'请选出所有正确选项':'请选择一个答案'}</legend>${opts.map((o,i)=>`<label class="choice ${x?.keys.includes(o.i)?'ok':x?.selected.includes(o.i)?'wrong':''}"><input type="${q.type==='multiple'?'checkbox':'radio'}" name="option" value="${e(o.i)}" ${(x?.selected||[...selected]).includes(o.i)?'checked':''}><span class="letter">${'ABCDEFGH'[i]}</span><span class="pre">${e(o.t)}</span></label>`).join('')}</fieldset>${x?`<div class="${x.correct?'mint':'status-error'}"><strong>${x.correct?'回答正确':'回答错误'} · 正确选项：${opts.map((o,i)=>x.keys.includes(o.i)?'ABCDEFGH'[i]:'').filter(Boolean).join('、')}</strong></div>${x.why?`<p class="pre">${e(x.why)}</p>`:''}${x.note?`<p class="minor pre">校勘：${e(x.note)}</p>`:''}<div>${btn('next',r.pos+1===r.size?'完成本轮':'下一题','primary')}</div>`:'<div><button class="btn primary">提交答案</button></div>'}</form>`;}
 function renderStats(){const s=stats, kind=page;main.innerHTML=`<div class="stack">${brief(labels[kind],kind==='history'?'只显示自己的作答。题目更新时，旧成绩仍按作答当时的版本保存。':'可以按题库组合进行专项练习。')}${kind==='history'?`<div class="two-up"><div class="panel pad"><span class="quiet-label">累计作答</span><h2>${s.total.n}</h2></div><div class="panel pad"><span class="quiet-label">累计答对</span><h2>${s.total.correct}</h2></div></div><div class="panel pad"><h2>最近 100 条</h2>${s.history.map(a=>`<details class="rowline"><summary>${a.correct?'✓':'×'} ${e(a.title)} · ${e(a.prompt)}</summary><div class="minor">${e(date(a.created))}</div>${a.answer.options.map((o,i)=>`<div class="pre">${'ABCDEFGH'[i]} · ${e(o.t)} ${a.selected.includes(o.i)?'【你的选择】':''}${a.answer.keys.includes(o.i)?'【正确】':''}</div>`).join('')}<div class="pre">${e(a.answer.why)}</div></details>`).join('')||'<p class="minor">暂无答题记录。</p>'}</div>`:bankFilters(kind)+`<div class="panel pad"><h2>${labels[kind]}清单</h2>${s[kind].map(x=>`<div class="rowline flow spaced"><span>${e(x.title)} · ${e(x.qid)}</span>${btn('edit','查看题目','small',attr(x.bank_id,x.qid))}</div>`).join('')||'<p class="minor">暂无条目。</p>'}</div>`}</div>`;}
@@ -79,7 +120,14 @@ async function action(el){const a=el.dataset.act,id=el.dataset.id,qid=el.dataset
     if(page==='home')return;
   }
   if(Object.hasOwn(labels,a)||a==='practice-setup'){closed();visibleBank=null;await go(a);return;}
-  if(a==='upload'){show('上传私有题库',`<form id="upload" class="stack"><p class="minor">UTF-8 JSON，最多 500 题；所选文件默认仅本人可见。</p><input type="file" class="field" name="file" accept=".json,application/json" required><a class="action-link" href="/sample.json" download>下载示例</a><button class="btn primary">上传题库</button></form>`);return;}
+  if(a==='bank-guide'){showBankGuide();return;}
+  if(a==='copy-bank-guide'){
+    const input=popup.querySelector('#bank-guide-prompt'), status=popup.querySelector('[data-guide-copy-status]');
+    try{await navigator.clipboard.writeText(bankGuidePrompt);status.textContent='提示词已复制。';}
+    catch{input.focus();input.select();status.textContent='已选中提示词，请手动复制。';}
+    return;
+  }
+  if(a==='upload'){show('上传私有题库',`<form id="upload" class="stack"><p class="minor">UTF-8 JSON，最多 500 题；所选文件默认仅本人可见。</p><input type="file" class="field" name="file" accept=".json,application/json" required>${btn('bank-guide','制作教程','small ghost')}<button class="btn primary">上传题库</button></form>`);return;}
   if(a==='bank-open'){await browse(id);return;}
   if(a==='edit'){await edit(id,qid);return;}
   if(a==='publish'){const b=banks.find(x=>x.id===id);show('公开题库',`<form id="publish" class="stack"><input name="bank" type="hidden" value="${e(id)}"><p class="minor pre">所有已注册账号都能访问「${e(b.title)}」，并看到你的注册姓名。请确认可向班级分享，且题库不含不应公开的个人信息。</p><label class="field-label">公开简介（可选）<textarea class="field" name="description" maxlength="800">${e(b.description)}</textarea></label><button class="btn primary">确认公开</button></form>`);return;}
